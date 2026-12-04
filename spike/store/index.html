@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sqlite-wasm + OPFS spike</title>
+<style>
+  body { font: 13px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 760px; }
+  button { font-size: 1rem; padding: .4rem 1.2rem; }
+  #log { white-space: pre-wrap; background: #f5f5f5; padding: .8rem; min-height: 4rem;
+         margin: 1rem 0; border: 1px solid #ddd; }
+  .warn { color: #b00; }
+  table { border-collapse: collapse; }
+  th, td { border: 1px solid #ccc; padding: .25rem .8rem; text-align: left; }
+</style>
+</head>
+<body>
+<h1>sqlite-wasm + OPFS spike</h1>
+<p>100-page fixture, FTS5 keyword search, brute-force 384-dim cosine KNN, close/reopen persistence check.</p>
+<button id="run">Run</button>
+<div id="log"></div>
+<div id="out"></div>
+<script type="module">
+  const logEl = document.getElementById('log');
+  const log = (m, warn = false) => {
+    logEl.textContent += m + '\n';
+    if (warn) logEl.classList.add('warn');
+  };
+  const worker = new Worker('./worker.js', { type: 'module' });
+  worker.onmessage = ({ data }) => {
+    if (data.type === 'log') log(data.msg, data.msg.startsWith('WARNING'));
+    else if (data.type === 'error') log('ERROR: ' + data.msg, true);
+    else if (data.type === 'results') show(data.results);
+  };
+  worker.onerror = (e) => log('ERROR: ' + e.message, true);
+  document.getElementById('run').onclick = () => {
+    logEl.textContent = '';
+    logEl.classList.remove('warn');
+    document.getElementById('out').innerHTML = '';
+    log('starting… (fixture.json must exist — node export-fixture.mjs)');
+    worker.postMessage({ type: 'run' });
+  };
+  function show(r) {
+    window.__SPIKE_RESULTS = r;
+    const rows = Object.entries(r)
+      .map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`)
+      .join('');
+    document.getElementById('out').innerHTML =
+      `<table><tr><th>metric</th><th>value</th></tr>${rows}</table>`;
+    log('results table rendered and window.__SPIKE_RESULTS set');
+  }
+</script>
+</body>
+</html>

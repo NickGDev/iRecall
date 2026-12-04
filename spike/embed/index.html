@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>granite embed spike</title>
+<style>
+  body { font: 13px/1.5 system-ui, sans-serif; margin: 24px auto; max-width: 920px; color: #111; }
+  button { font-size: 14px; padding: 6px 16px; }
+  #log { background: #f5f5f5; border: 1px solid #ddd; height: 200px; overflow: auto; padding: 8px;
+         margin: 12px 0; white-space: pre-wrap; font: 12px ui-monospace, monospace; }
+  table { border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid #ccc; padding: 2px 10px; font-size: 12px; text-align: left; }
+  th { background: #eee; }
+  .ok { color: #067d06; } .bad { color: #c00; }
+</style>
+</head>
+<body>
+<h2>granite-embedding-small-english-r2 in-browser latency spike</h2>
+<p>transformers.js q8 &middot; batch 1 &middot; 12000-char cap &middot; target &lt;5000 ms/page</p>
+<button id="run">run</button> <span id="status"></span>
+<div id="log"></div>
+<div id="out"></div>
+<script>
+'use strict';
+const logEl = document.getElementById('log');
+const log = (m) => { logEl.textContent += m + '\n'; logEl.scrollTop = logEl.scrollHeight; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const worker = new Worker('embed-worker.js', { type: 'module' });
+
+document.getElementById('run').onclick = () => {
+  logEl.textContent = '';
+  document.getElementById('out').innerHTML = '';
+  document.getElementById('status').textContent = 'running...';
+  worker.postMessage('start');
+};
+
+worker.onmessage = (e) => {
+  const m = e.data;
+  if (m.type === 'progress') { log(m.msg); return; }
+  if (m.type === 'error') {
+    log('ERROR: ' + m.msg);
+    document.getElementById('status').textContent = 'failed';
+    return;
+  }
+  const r = m.results;
+  window.__SPIKE_RESULTS = r;
+  document.getElementById('status').textContent = 'done';
+  const rows = [
+    ['device', r.device + (r.gpuDetected ? ' (navigator.gpu present)' : ' (no navigator.gpu)')],
+    ['cache', r.cacheWarm ? 'warm' : 'cold'],
+    ['model+tokenizer load', r.modelLoadMs + ' ms'],
+    ['embed p50 / p95', r.embedP50 + ' / ' + r.embedP95 + ' ms (n=' + r.nPages + ')'],
+    ['dims', r.dims],
+    ['sanity', '<span class="' + (r.sanity.ok ? 'ok">PASS' : 'bad">FAIL') + '</span> self=' + r.sanity.selfSim +
+      ' related=' + r.sanity.relatedSim + ' unrelated=' + r.sanity.unrelatedSim],
+    ['pages', esc(r.source)],
+  ];
+  let html = '<table>' + rows.map((kv) => '<tr><td>' + kv[0] + '</td><td>' + kv[1] + '</td></tr>').join('') + '</table>';
+  html += '<table><tr><th>#</th><th>title</th><th>chars</th><th>ms</th></tr>' +
+    r.perPage.map((p, i) =>
+      '<tr><td>' + (i + 1) + '</td><td>' + esc(p.title.slice(0, 60)) + '</td><td>' + p.chars + '</td><td>' + p.ms + '</td></tr>'
+    ).join('') + '</table>';
+  document.getElementById('out').innerHTML = html;
+  log('done — window.__SPIKE_RESULTS set');
+};
+</script>
+</body>
+</html>
