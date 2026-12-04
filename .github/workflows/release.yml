@@ -105,6 +105,9 @@ jobs:
 
   release:
     needs: build
+    # Manual dispatches build artifacts only — a release needs a tag ref
+    # (GITHUB_REF_NAME would otherwise create a branch-named release).
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

@@ -50,7 +50,10 @@ Chrome ext (MV3) = source of truth (OPFS SQLite + FTS5, offscreen embedder)
 
 Hybrid: SQLite FTS5 bm25 ⊕ brute-force cosine KNN over `page_vectors`
 blobs (vec_distance_cosine scalar fn — **vec0 vtable is broken with this
-better-sqlite3/sqlite-vec build; don't "fix" it back**). Reciprocal rank
+better-sqlite3/sqlite-vec build; don't "fix" it back**).
+*Migration: the wasm build has no vec extension and doesn't need one —
+the KNN leg becomes JS brute force over Float32Array blobs, same
+complexity as this full scan (spike/RESULTS.md; ~200 ms at 100k vectors).* Reciprocal rank
 fusion, then `annotate()` (ageDays, stale > 90 d, supersededBy, decay
 ~30 d half-life), then normalized `score` (rank/maxRank POST-annotate —
 never filter on raw RRF rank, ratios are flat ~0.98). Vec leg has a

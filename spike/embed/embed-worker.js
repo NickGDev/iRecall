@@ -124,7 +124,16 @@ async function main() {
   const cache = await cacheState();
   progress('Cache Storage "transformers-cache": ' + cache.entries + ' entries -> ' + (cache.warm ? 'cache-warm' : 'cold (first run downloads model)'));
 
-  let runner = await load(device);
+  let runner;
+  try {
+    runner = await load(device);
+  } catch (e) {
+    if (device !== 'webgpu') throw e;
+    // WebGPU can fail at session load too, not just first execution.
+    progress('webgpu load failed (' + String(e.message).slice(0, 140) + ') -> reloading on wasm');
+    device = 'wasm';
+    runner = await load(device);
+  }
   progress('model+tokenizer ready in ' + Math.round(runner.loadMs) + ' ms on ' + device);
   try {
     await embedOnce(runner.model, runner.tokenizer, device, 'Warmup pass so the first timed embed is steady-state.');
@@ -163,4 +172,12 @@ async function main() {
   });
 }
 
-main().catch((e) => self.postMessage({ type: 'error', msg: String((e && e.stack) || e) }));
+// Run is triggered by the page's "run" button (postMessage('start')), not at
+// module load; guard against a second concurrent run.
+self.onmessage = (e) => {
+  if (e.data !== 'start' || self.__running) return;
+  self.__running = true;
+  main()
+    .catch((err) => self.postMessage({ type: 'error', msg: String((err && err.stack) || err) }))
+    .finally(() => { self.__running = false; });
+};

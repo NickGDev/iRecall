@@ -27,11 +27,17 @@ function hashPage(p) {
 
 function fromDb(dbPath) {
   let db;
+  let rw = false;
   try {
     db = new Database(dbPath, { readonly: true });
   } catch {
-    db = new Database(dbPath); // readonly WAL open needs writable -shm/-wal
+    // Readonly open of a WAL db needs writable -shm/-wal; when the live
+    // server holds the DB it can fail. Fallback is read-write but only
+    // SELECTs are ever issued — the server remains the only writer.
+    rw = true;
+    db = new Database(dbPath);
   }
+  console.error(`opened ${dbPath} (${rw ? 'read-write fallback, SELECT-only' : 'readonly'})`);
   const rows = db
     .prepare(
       `SELECT url, domain, title, content, excerpt, byline, dwell_ms, captured_at
