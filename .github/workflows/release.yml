@@ -1,5 +1,11 @@
 # Release build: cross-platform Tauri bundles (Rust tray shell in src-tauri)
 # + the model bundle, never in git.
+#
+# *** FROZEN (2026-12, extension-first migration) ***
+# Tag builds are disabled. The 5-target bundle matrix is legacy — see
+# docs/dogma/architecture.md (ownership rules / deletion list). Manual
+# workflow_dispatch runs still work to cut a final legacy bundle. The
+# extension ships standalone going forward; no per-OS bundles.
 # - matrix build: each runner compiles the tray (cargo), fetches the
 #   arch-matched node sidecar (scripts/fetch-node.sh), compiles server +
 #   extension, stages the runtime tree (scripts/stage-runtime.sh), and
@@ -15,8 +21,9 @@
 #   here so fetch-models.sh keeps working offline.
 name: release
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+  # push:
+  #   tags: ['v*']  # frozen — extension-first migration; re-enable only for legacy bundles
 permissions:
   contents: write
 
