@@ -35,8 +35,16 @@ async function loadModel(): Promise<void> {
   // q8 (model_quantized.onnx): parity 0.999+ vs fp32, cross-text similarity
   // drift ≤0.006, ~half the load RSS (scripts/granite-ab.ts, 2026-11-25).
   // fp32 rollback: EMBED_DTYPE=fp32.
+  // enableCpuMemArena: false stops ONNX Runtime BFCArena from hoarding gigabytes
+  // of power-of-two intermediate tensor chunks across 8k-token contexts.
+  // intraOpNumThreads: 2 caps ORT at 2 CPU threads (default grabs all cores).
   model = (await AutoModel.from_pretrained(MODEL_ID, {
     dtype: (process.env.EMBED_DTYPE as 'q8' | 'fp32') ?? 'q8',
+    session_options: {
+      enableCpuMemArena: false,
+      intraOpNumThreads: 2,
+      interOpNumThreads: 1,
+    },
   })) as unknown as EmbeddedModel;
 }
 
@@ -58,7 +66,7 @@ export async function embed(texts: string[]): Promise<Float32Array[]> {
   const { tokenizer: tok, model: m } = await getModel();
   const inputs = await tok(
     texts.map((t) => t.slice(0, MAX_CHARS)),
-    { padding: true, truncation: true, max_length: 8192 }
+    { padding: true, truncation: true, max_length: 2048 }
   );
   const out = await m(inputs);
   return out.sentence_embedding.normalize().tolist().map((vec) => new Float32Array(vec));

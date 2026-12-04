@@ -2,10 +2,30 @@
 
 Four processes, one machine. No cloud, ever.
 
+> **Migration in progress (2026-12): extension-first.** The project is
+> collapsing to a Chrome-extension-only product: SQLite WASM + OPFS storage
+> and transformers.js embedding in an offscreen document, with the server
+> shrinking to an optional ~300-line agent bridge (ingest with
+> client-supplied vectors + FTS5/cosine search + MCP) so agents keep
+> `search_history`. Tauri tray, Julia, onnxruntime-node, dashboard hosting,
+> token auth, and the 5-target bundle matrix are being deleted. **Do not
+> invest in server-authoritative features, native bundling, or
+> server-side inference — see Ownership rules below.**
+
+Current (v0.3.x, transitional):
+
 ```
 Chrome ext (MV3)  →  server (Hono, 127.0.0.1:8787)  ←  tray (Tauri/Rust)
       ↑ sync 1min         ↓ SQLite WAL + FTS5            ↓ supervises
       └──────────────  MCP server (stdio) → agents      bundled node sidecar
+```
+
+Target:
+
+```
+Chrome ext (MV3) = source of truth (OPFS SQLite + FTS5, offscreen embedder)
+      │  native messaging / localhost HTTP (optional, not configured = standalone)
+      └──► agent bridge (~300 lines: store mirror + search) ← MCP stdio → agents
 ```
 
 ## Capture flow (extension → DB)
@@ -20,6 +40,9 @@ Chrome ext (MV3)  →  server (Hono, 127.0.0.1:8787)  ←  tray (Tauri/Rust)
    recording gate (`recording_off_at` timestamp, not boolean),
    focus-rule verdicts (julia early gate → keyword-first keep → embedding
    verdict), dedup, same-URL supersede (older row gets `supersededBy`).
+   *Migration: this policy layer moves into the extension (ingest into
+   the OPFS store; the julia gate is dropped — keyword-first + embedding
+   verdict stay; the extension embeds before sync).*
 4. **Embed drain**: 3 attempts then drop+log; hourly backfill sweeps
    un-embedded pages. Embeddings only, never at capture time.
 
@@ -37,12 +60,38 @@ legs; the www. prefix is stripped on both sides of domain matches.
 
 ## Ownership rules
 
+**During migration the direction of authority is flipping. Build accordingly:**
+
+- **Extension is becoming the source of truth.** Target end-state: the OPFS
+  SQLite store in the extension holds pages, vectors, focus rules, blocklist,
+  retention rules and the recording flag. The server becomes an **optional
+  agent bridge** — a one-way mirror of the corpus (ingest accepts
+  client-supplied vectors, the extension embeds; FTS5+cosine+RRF search;
+  MCP clients unchanged). Not configured → the extension is fully standalone.
+  Bridge sync is best-effort: the extension re-syncs on connect and deletes
+  propagate as tombstones.
+- **Until the storage port lands**, the v0.3.x rules below still describe
+  runtime behavior — but treat them as transitional, not a design
+  commitment. Do not add new server-authoritative state; new
+  user-facing state goes in the extension.
+- **MCP is a thin HTTP client** of the server. It never imports store.ts —
+  that boundary keeps the API honest for non-Node clients. This rule
+  survives the migration (bridge keeps the same HTTP shape).
+- **Do not invest in (deletion list):** Tauri tray / `src-tauri`, Julia
+  model or onnxruntime-node inference, dashboard hosting from the server,
+  token-file auth, the 5-OS release bundle matrix, LaunchAgent installs.
+  The extension ships the model inside its package (PRIVACY.md promises
+  zero third-party requests) — never fetch models at runtime.
+- **Trust boundaries survive the migration unchanged**: captured page
+  content is untrusted third-party text (fencing + truncation stay), and
+  `teach_page` stays a confirm-first write path.
+
+v0.3.x transitional rules (still true at runtime today):
+
 - **Server is the single source of truth**: recording flag, blocklist
   (`blocked_domains`), focus rules, retention rules (settings KV), filter
   stats, extension last-seen. Extension + tray + dashboard poll/mirror;
   nothing authoritative lives in the extension.
-- **MCP is a thin HTTP client** of the server. It never imports store.ts —
-  that boundary keeps the API honest for non-Node clients.
 - **Tray supervisor**: polls /health → /config every 5 s; if the port is
   already served it adopts (external mode — no spawn, no kill); otherwise
   spawns the bundled node sidecar and respawns on death. This adoption is
