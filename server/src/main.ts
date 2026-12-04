@@ -722,9 +722,9 @@ let lastPurgeAt = 0;
 let warmed = false;
 
 async function idleDrain(): Promise<void> {
-  // Slice loop: stop on empty queue, no-progress slice, or machine got busy.
-  // setImmediate yields keep /ingest responsive between slices.
-  for (let i = 0; i < 64; i++) {
+  // Slice loop: bounded slices (max 2 batches = 16 pages per 30s tick)
+  // so the machine stays cool and quiet while draining the backlog.
+  for (let i = 0; i < 2; i++) {
     if (os.loadavg()[0] >= IDLE_LOAD) return;
     if ((await store.drainBatch(8)) === 0) return;
     await new Promise((r) => setImmediate(r));
